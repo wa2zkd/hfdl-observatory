@@ -1,0 +1,25 @@
+[Unit]
+Description=HFDL activity dashboard
+After=network-online.target hfdl.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=radio
+Group=radio
+StateDirectory=hfdl-dashboard
+StateDirectoryMode=0775
+ExecStart=/usr/bin/python3 /opt/hfdl-dashboard/hfdl_dashboard.py --config /etc/hfdl-dashboard.json
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/hfdl-dashboard
+ReadOnlyPaths=/var/log /var/lib/hfdl
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

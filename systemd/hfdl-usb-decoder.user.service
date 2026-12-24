@@ -1,0 +1,15 @@
+[Unit]
+Description=HFDL decoder for existing ka9q USB multicast channels
+Before=hfdl-dashboard.service
+
+[Service]
+WorkingDirectory=%h/.local/share/hfdl-dashboard
+ExecStart=/usr/bin/python3 run_usb_decoder.py --config config.json
+Restart=on-failure
+RestartSec=5
+Nice=5
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,102 @@
+import importlib.util
+import json
+import sqlite3
+import sys
+import unittest
+from pathlib import Path
+
+MODULE_PATH = Path(__file__).resolve().parents[1] / "hfdl_dashboard.py"
+SPEC = importlib.util.spec_from_file_location("hfdl_dashboard", MODULE_PATH)
+MODULE = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = MODULE
+SPEC.loader.exec_module(MODULE)
+
+
+class ParserTests(unittest.TestCase):
+    def test_real_dumphfdl_shape(self):
+        raw = {
+            "hfdl": {"t": {"sec": 1700000000, "usec": 500000}, "freq": 11384000,
+                     "sig_level": -87.5, "noise_level": -99.0, "freq_skew": 12.4,
+                     "bit_rate": 1200, "slot": "S",
+            "lpdu": {"src": {"type": "Aircraft", "id": 46,
+                               "ac_info": {"icao": "06A127", "regnr": "A7-ANK"}},
+                     "dst": {"type": "Ground station", "id": 7, "name": "Shannon, Ireland"},
+                     "type": {"name": "Unnumbered data"},
+            "hfnpdu": {"type": {"name": "Performance data"}, "flight_id": "QTR70P",
+                        "pos": {"lat": 44.1, "lon": -22.4}}}}
+        }
+        event = MODULE.normalize_event(raw)
+        self.assertEqual(event["freq_khz"], 11384)
+        self.assertAlmostEqual(event["snr"], 11.5)
+        self.assertEqual(event["station_id"], 7)
+        self.assertEqual(event["icao"], "06A127")
+        self.assertEqual(event["flight_id"], "QTR70P")
+        self.assertEqual(event["direction"], "downlink")
+        self.assertEqual((event["lat"], event["lon"]), (44.1, -22.4))
+
+    def test_spdu_ground_station(self):
+        raw = {"hfdl": {"t": {"sec": 1700000000}, "freq": 8912000,
+                         "sig_level": -80, "noise_level": -100, "freq_skew": -2,
+               "spdu": {"src": {"type": "Ground station", "id": 4, "name": "Riverhead, New York"}}}}
+        event = MODULE.normalize_event(raw)
+        self.assertEqual(event["station_name"], "Riverhead, New York")
+        self.assertEqual(event["msg_type"], "Squitter")
+        self.assertEqual(event["direction"], "uplink")
+
+    def test_invalid_without_frequency(self):
+        self.assertIsNone(MODULE.normalize_event({"hfdl": {"t": {"sec": 1}}}))
+
+    def test_database_session_closes_its_connection(self):
+        with MODULE.db_session(":memory:") as conn:
+            self.assertEqual(conn.execute("SELECT 1").fetchone()[0], 1)
+        with self.assertRaises(sqlite3.ProgrammingError):
+            conn.execute("SELECT 1")
+
+    def test_station_activity_separates_heard_and_reported_frequencies(self):
+        now = 10000
+        riverhead = {"type": "Ground station", "id": 4}
+        muan = {"type": "Ground station", "id": 10}
+        aircraft = {"type": "Aircraft", "id": 46}
+
+        def squitter(src, statuses):
+            return {"spdu": {"src": src, "err": False, "gs_status": [
+                {"gs": gs, "freqs": [{"freq": frequency} for frequency in frequencies]}
+                for gs, frequencies in statuses
+            ]}}
+
+        def insert(age, frequency, snr, **sections):
+            raw = {"hfdl": {"t": {"sec": now-age}, "freq": frequency * 1000,
+                            "sig_level": snr - 40, "noise_level": -40, **sections}}
+            MODULE.insert_event(conn, MODULE.normalize_event(raw))
+
+        with sqlite3.connect(":memory:") as conn:
+            conn.row_factory = sqlite3.Row
+            conn.executescript(MODULE.SCHEMA)
+            insert(120, 8912, 18, **squitter(riverhead, [(riverhead, [6661, 8912])]))
+            insert(60, 8912, 9, **squitter(riverhead, [(riverhead, [8912, 21931]), (muan, [5502, 6619])]))
+            insert(30, 6619, 30, lpdu={"src": aircraft, "dst": muan})
+            insert(1900, 5502, 16, **squitter(muan, [(muan, [5502])]))
+            result = MODULE.query_station_activity(conn, now, now - 900, False)
+
+        self.assertEqual(result["heard"], [{
+            "station_id": 4, "freq_khz": 8912, "frames": 2, "last_ts": 9940,
+            "peak_snr": 18, "last_snr": 9,
+        }])
+        reports = {report["station_id"]: report for report in result["reports"]}
+        self.assertEqual(reports[4]["frequencies"], [8912, 21931])
+        self.assertEqual(reports[10]["frequencies"], [5502, 6619])
+        self.assertEqual(reports[10]["reporter_id"], 4)
+
+    def test_public_report_validation(self):
+        stations = {"ground_stations": [
+            {"id": 4, "name": "Riverhead", "last_updated": 100, "frequencies": {"active": [8912, 8912, 5, "bad"]}},
+            {"id": 4, "name": "Old", "last_updated": 75, "frequencies": {"active": [6661]}},
+            {"id": 7, "last_updated": 99999, "frequencies": {"active": [8942]}},
+        ]}
+        self.assertEqual(MODULE.parse_public_station_feed(stations, 101), [
+            {"station_id": 4, "name": "Riverhead", "ts": 100, "frequencies": [8912]},
+        ])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,32 @@
+{
+  "listen_host": "0.0.0.0",
+  "listen_port": 8088,
+  "receiver": {
+    "name": "HFDL receiver",
+    "lat": null,
+    "lon": null
+  },
+  "decoder_log": "/var/log/hfdl.log",
+  "system_table": "/var/lib/hfdl/systable.conf",
+  "database": "/var/lib/hfdl-dashboard/hfdl.sqlite3",
+  "stale_after_seconds": 300,
+  "active_aircraft_seconds": 3600,
+  "history_hours": 24,
+  "retention_days": 30,
+  "channel_frequencies_khz": [],
+  "station_activity": {
+    "allow_public_feed": true
+  },
+  "listen": {
+    "enabled": false,
+    "multicast": "hfdl-pcm.local",
+    "pcmrecord": "/usr/local/bin/pcmrecord",
+    "stream_ids": {}
+  },
+  "usb": {
+    "multicast": "hfdl-pcm.local",
+    "station_id": "",
+    "pcmrecord": "",
+    "decoder": ""
+  }
+}

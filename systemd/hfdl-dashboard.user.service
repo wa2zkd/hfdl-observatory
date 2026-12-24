@@ -1,0 +1,13 @@
+[Unit]
+Description=HFDL activity dashboard
+
+[Service]
+WorkingDirectory=%h/.local/share/hfdl-dashboard
+ExecStart=/usr/bin/python3 hfdl_dashboard.py --config config.json
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

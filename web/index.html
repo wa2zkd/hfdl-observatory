@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07121a">
+  <title>HFDL Observatory</title>
+  <link rel="stylesheet" href="/vendor/leaflet.css">
+  <link rel="stylesheet" href="/app.css?v=1.2.0">
+</head>
+<body>
+  <div class="scanline" aria-hidden="true"></div>
+  <header class="masthead">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div>
+        <p class="eyebrow" id="site-label">HF DATA LINK</p>
+        <h1>HFDL Observatory</h1>
+      </div>
+    </div>
+    <div class="header-tools">
+      <div class="utc"><span>UTC</span><strong id="utc-clock">--:--:--</strong></div>
+      <label class="window-select">Window
+        <select id="window-hours" aria-label="History window">
+          <option value="1">1 hour</option>
+          <option value="6">6 hours</option>
+          <option value="24" selected>24 hours</option>
+          <option value="72">3 days</option>
+          <option value="168">7 days</option>
+        </select>
+      </label>
+      <a class="button" id="export-link" href="/api/export.csv?hours=24">Export CSV</a>
+    </div>
+  </header>
+
+  <main>
+    <section id="source-banner" class="source-banner waiting" aria-live="polite">
+      <div><span class="status-lamp"></span><strong id="source-label">Connecting to collector</strong></div>
+      <span id="source-detail">Waiting for the first status update…</span>
+    </section>
+
+    <section class="metrics" aria-label="Current activity summary">
+      <article class="metric"><span class="metric-label">Frames</span><strong id="metric-frames">—</strong><small id="metric-rate">selected window</small></article>
+      <article class="metric"><span class="metric-label">Active channels</span><strong id="metric-frequencies">—</strong><small id="metric-channel-total">of 104 monitored</small></article>
+      <article class="metric"><span class="metric-label">Aircraft</span><strong id="metric-aircraft">—</strong><small id="metric-aircraft-total">unique IDs</small></article>
+      <article class="metric"><span class="metric-label">Ground stations</span><strong id="metric-stations">—</strong><small>heard in window</small></article>
+      <article class="metric last-heard"><span class="metric-label">Last heard</span><strong id="metric-last">—</strong><small id="receiver-name">HFDL receiver</small></article>
+    </section>
+
+    <section class="dashboard-grid">
+      <article class="panel spectrum-panel">
+        <header class="panel-header">
+          <div><p class="kicker">2.9–22 MHz</p><h2>Frequency activity</h2></div>
+          <div class="legend"><span><i class="swatch strong"></i>strong</span><span><i class="swatch fair"></i>fair</span><span><i class="swatch quiet"></i>quiet</span></div>
+        </header>
+        <div class="listen-panel" aria-label="Live channel audio">
+          <label for="listen-frequency">Channel audio</label>
+          <select id="listen-frequency" aria-label="HFDL frequency" disabled>
+            <option value="">Select frequency</option>
+          </select>
+          <button id="listen-button" class="button listen-button" type="button" disabled>
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M3 10v4h4l5 4V6l-5 4H3m12-1a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span id="listen-button-label">Listen</span>
+          </button>
+          <label class="listen-volume">Volume <input id="listen-volume" type="range" min="0" max="100" value="25"></label>
+          <span id="listen-status" role="status">Checking audio availability…</span>
+        </div>
+        <div id="spectrum" class="spectrum" aria-label="HFDL frequency activity by band"></div>
+      </article>
+
+      <article class="panel station-frequency-panel" aria-labelledby="station-frequency-title">
+        <header class="panel-header">
+          <div><h2 id="station-frequency-title">Station frequencies</h2></div>
+          <label class="station-public-switch">
+            <input id="station-public" type="checkbox" autocomplete="off" disabled>
+            Include public reports
+          </label>
+        </header>
+        <div class="station-toolbar">
+          <label for="station-filter">Station
+            <select id="station-filter"><option value="">All stations</option></select>
+          </label>
+          <label for="station-evidence">Show
+            <select id="station-evidence">
+              <option value="">All channels</option>
+              <option value="heard">Heard here</option>
+              <option value="reported">Reported active</option>
+            </select>
+          </label>
+          <span id="station-count" class="station-count"></span>
+        </div>
+        <div class="station-table table-wrap" tabindex="0" role="region" aria-label="Station frequency activity">
+          <table>
+            <thead><tr><th scope="col">Ground station</th><th scope="col">Frequency</th><th scope="col">Reported active</th><th scope="col">Heard here</th><th scope="col">Last SNR</th><th scope="col">Audio</th></tr></thead>
+            <tbody id="station-frequency-body"><tr><td colspan="6" class="empty-state">Waiting for station data</td></tr></tbody>
+          </table>
+        </div>
+        <div class="station-foot">
+          <span>Heard here counts ground-station transmissions in the selected window.</span>
+          <span id="station-public-status" role="status"></span>
+        </div>
+      </article>
+
+      <article class="panel history-panel">
+        <header class="panel-header">
+          <div><p class="kicker">Reception timeline</p><h2>Activity history</h2></div>
+          <span class="panel-note">frames per interval</span>
+        </header>
+        <div id="history-chart" class="history-chart" aria-label="Frame activity over time"></div>
+      </article>
+
+      <article class="panel map-panel">
+        <header class="panel-header">
+          <div><h2>Propagation map</h2></div>
+          <div class="legend"><span><i class="dot receiver-dot"></i>receiver</span><span><i class="dot station-dot"></i>ground</span><span><i class="dot aircraft-dot"></i>aircraft</span></div>
+        </header>
+        <div class="map-controls" aria-label="Map controls">
+          <button type="button" class="button" id="map-fit">Fit reception</button>
+          <button type="button" class="button" id="map-world">World</button>
+          <label><input id="map-aircraft-paths" type="checkbox"> Aircraft paths</label>
+        </div>
+        <div id="world-map" class="world-map" role="region" aria-label="Interactive HFDL reception map"></div>
+        <div class="map-readout"><span id="map-aircraft-count">0 aircraft plotted</span><span id="map-station-count">0 stations heard</span></div>
+      </article>
+
+      <article class="panel ground-panel">
+        <header class="panel-header">
+          <div><p class="kicker">Network beacons</p><h2>Ground stations</h2></div>
+          <span class="panel-note">ranked by frames</span>
+        </header>
+        <div id="ground-stations" class="ground-list empty-state">No station activity yet</div>
+      </article>
+
+      <article class="panel aircraft-panel">
+        <header class="panel-header">
+          <div><p class="kicker">Latest downlinks</p><h2>Aircraft activity</h2></div>
+          <span class="panel-note">latest report per aircraft</span>
+        </header>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Last heard</th><th>Aircraft</th><th>Frequency</th><th>Ground station</th><th>SNR</th><th>Range</th></tr></thead>
+            <tbody id="aircraft-body"><tr><td colspan="6" class="empty-state">No aircraft IDs yet</td></tr></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="panel health-panel">
+        <header class="panel-header">
+          <div><p class="kicker">Receiver alignment</p><h2>Frequency health</h2></div>
+          <span class="panel-note">most active channels</span>
+        </header>
+        <div class="table-wrap compact">
+          <table>
+            <thead><tr><th>kHz</th><th>Frames</th><th>Signal</th><th>Noise</th><th>SNR</th><th>Offset</th></tr></thead>
+            <tbody id="health-body"><tr><td colspan="6" class="empty-state">Waiting for frames</td></tr></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="panel feed-panel">
+        <header class="panel-header">
+          <div><p class="kicker">Decoder stream</p><h2>Live frame log</h2></div>
+          <span class="panel-note" id="refresh-note">refreshes every 5 s</span>
+        </header>
+        <div class="table-wrap compact feed-wrap">
+          <table>
+            <thead><tr><th>UTC</th><th>Direction</th><th>Type</th><th>Identity</th><th>kHz</th><th>SNR</th><th>Offset</th></tr></thead>
+            <tbody id="feed-body"><tr><td colspan="7" class="empty-state">Waiting for decoder data</td></tr></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <footer><span>Server-side decoding · SQLite history</span><span id="footer-version">HFDL Observatory</span></footer>
+  <div id="tooltip" class="tooltip" role="status"></div>
+  <script src="/vendor/leaflet.js" defer></script>
+  <script src="/reception-map.js?v=1.1.0" defer></script>
+  <script src="/listen.js?v=1.2.0" defer></script>
+  <script src="/station-frequencies.js?v=1.2.0" defer></script>
+  <script src="/app.js?v=1.2.0" defer></script>
+</body>
+</html>
