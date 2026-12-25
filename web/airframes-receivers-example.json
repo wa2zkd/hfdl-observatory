@@ -1,0 +1,9 @@
+{"as_of": "2026-12-25", "scope": "selected", "sites": [
+  {"airport": "EDHK", "place": "Kiel", "country": "DE", "lat": 54.38, "lon": 10.145, "receivers": [{"id": "BL-EDHK-HFDL1"}]},
+  {"airport": "KPSC", "place": "Pasco", "country": "US", "lat": 46.265, "lon": -119.119, "receivers": [{"id": "N7SM-KPSC-HFDL"}]},
+  {"airport": "LFPL", "place": "Lognes, Seine-et-Marne", "country": "FR", "lat": 48.821, "lon": 2.626, "receivers": [{"id": "PYC-LFPL-HFDL"}]},
+  {"airport": "LPBR", "place": "Braga", "country": "PT", "lat": 41.587, "lon": -8.445, "receivers": [{"id": "AVV-LPBR-HFDL"}]},
+  {"airport": "MMMV", "place": "Monclova", "country": "MX", "lat": 26.956, "lon": -101.47, "receivers": [{"id": "RM-MMMV-HFDL"}]},
+  {"airport": "VVGL", "place": "Hanoi", "country": "VN", "lat": 21.041, "lon": 105.886, "receivers": [{"id": "VN-VVTS1-HFDL", "inactive": true}]},
+  {"airport": "YPAD", "place": "Adelaide", "country": "AU", "lat": -34.948, "lon": 138.533, "receivers": [{"id": "ADL-HFDL"}]}
+]}

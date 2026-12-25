@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 /config.json
+/web/airframes-receivers.json
 /runtime/
 /state/
 *.jsonl

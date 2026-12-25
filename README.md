@@ -181,7 +181,11 @@ A nonzero byte count confirms the stream is reaching the receiver host. Review t
 
 ## Use the reception map
 
-The map works on the LAN with locally served [Leaflet 1.9.4](https://leafletjs.com/) and [Natural Earth 1:110m country boundaries and coastlines](https://www.naturalearthdata.com/downloads/110m-cultural-vectors/). Use **Fit reception** to frame the current markers, **World** to zoom out, and click any marker for details. Lines are great-circle connections to directly heard ground stations and reported aircraft positions.
+The map works on the LAN with locally served [Leaflet 1.9.4](https://leafletjs.com/) and [Natural Earth 1:110m country boundaries and coastlines](https://www.naturalearthdata.com/downloads/110m-cultural-vectors/). It starts in world view and shows every ground station with coordinates in the station table. Filled amber markers indicate stations whose uplinks were heard locally in the selected time window. Select **Heard here only** to hide the other ground stations. **Fit reception** frames local reception, and **World** zooms out again. Click any marker for details. Lines are great-circle connections to directly heard ground stations and reported aircraft positions.
+
+Turn on **Airframes receivers** to see purple markers. The release includes seven selected public listings dated December 25, 2026, including the inactive [Hanoi, Vietnam, receiver](https://app.airframes.io/stations/VN-VVTS1-HFDL). The layer starts off and works offline. Markers are grouped by nearest airport. Their popups link to the individual station listings. Receiver listings come from [Airframes.io](https://airframes.io) and its community of feeders. Approximate airport locations come from [OurAirports](https://ourairports.com/data/).
+
+For a local receiver catalogue, place `airframes-receivers.json` in the installed dashboard's `web` directory. For a user install, this is `~/.local/share/hfdl-dashboard/web/`. Use the same format as [the included catalogue](web/airframes-receivers-example.json). The installers preserve an existing local catalogue.
 
 Leaflet includes its [BSD 2-Clause license](web/vendor/LICENSE). The map boundaries are made with [public-domain Natural Earth data](https://www.naturalearthdata.com/about/terms-of-use/).
 

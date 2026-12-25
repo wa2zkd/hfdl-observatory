@@ -137,6 +137,16 @@ main { width: min(1800px, 100%); margin: 0 auto; padding: 1rem clamp(1rem, 3vw, 
 .map-pin { display:grid!important; place-items:center; background:transparent; }
 .map-pin span { width:8px; height:8px; border:1.5px solid #091824; border-radius:50%; background:var(--cyan); box-shadow:0 0 0 1px #52d9db55; }
 .map-pin.ground span { width:10px; height:10px; transform:rotate(45deg); border-radius:2px; background:var(--amber); box-shadow:0 0 0 2px #ffbc5466; }
+.map-pin.ground.unheard span,.station-unheard-dot { background:#142d40; border:1.5px solid var(--amber); box-shadow:none; }
+.map-panel .legend { flex-wrap:wrap; justify-content:flex-end; }
+.map-panel [hidden] { display:none; }
+.map-airframes-note { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.35rem .8rem; padding:.65rem 1rem; border-top:1px solid var(--line); color:var(--muted); font-size:.78rem; }
+.map-airframes-note a,.airframes-popup-list a { color:#d9bcff; }
+.airframes-dot { background:#c9a3ff; border-radius:2px; }
+.map-pin.airframes span { display:grid; place-items:center; width:10px; height:10px; border:1px solid #211a35; border-radius:2px; background:#c9a3ff; box-shadow:none; color:#191225; }
+.map-pin.airframes.multiple span { width:15px; height:15px; font:700 .6rem/1 system-ui,sans-serif; }
+.map-pin.airframes.inactive span { background:#17273a; border-color:#c9a3ff; color:#e4cfff; }
+.airframes-popup-list { padding-inline-start:1.15rem; margin:.35rem 0 0; }
 .map-pin.receiver span { width:13px; height:13px; background:var(--green); border-color:#12281d; box-shadow:0 0 0 3px #9bf65a60; }
 .map-pin:focus-visible span, .map-pin:hover span { box-shadow:0 0 0 3px #f1fcff; }
 

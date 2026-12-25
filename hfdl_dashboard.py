@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
 
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 ROOT = Path(__file__).resolve().parent
 WEB_ROOT = ROOT / "web"
 PUBLIC_STATION_URL = "https://hfdl.observer/active.json"
@@ -936,6 +936,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def serve_static(self, url_path: str) -> None:
         relative = "index.html" if url_path in ("", "/") else url_path.lstrip("/")
         candidate = (WEB_ROOT / relative).resolve()
+        if relative == "airframes-receivers.json" and not candidate.is_file():
+            candidate = (WEB_ROOT / "airframes-receivers-example.json").resolve()
         if WEB_ROOT.resolve() not in candidate.parents and candidate != WEB_ROOT.resolve():
             self.send_error(HTTPStatus.NOT_FOUND)
             return

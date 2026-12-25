@@ -3,9 +3,15 @@
 const HfdlMap = (() => {
   const container = document.getElementById("world-map");
   const allPaths = document.getElementById("map-aircraft-paths");
-  const world = [[-67, -180], [83, 180]];
+  const heardOnly = document.getElementById("map-heard-only");
+  const airframesToggle = document.getElementById("map-airframes-receivers");
+  const airframesNote = document.getElementById("map-airframes-note");
+  const airframesStatus = document.getElementById("map-airframes-status");
+  const airframesLegend = document.getElementById("map-airframes-legend");
+  const world = [[-78, -180], [83, 180]];
   const markers = new Map();
-  let map, paths, selected, origin, points = [], firstFit = false;
+  let map, paths, selected, origin, latest, points = [];
+  let airframesLayer, airframesCatalogue;
   let pathKey = "";
 
   function init() {
@@ -14,7 +20,7 @@ const HfdlMap = (() => {
       return false;
     }
     map = L.map(container, {
-      crs: L.CRS.EPSG4326, minZoom: 0, maxZoom: 5.5, zoomSnap: 0.25, zoomDelta: 0.75,
+      crs: L.CRS.EPSG4326, minZoom: -1, maxZoom: 5.5, zoomSnap: 0.25, zoomDelta: 0.75,
       scrollWheelZoom: false, maxBounds: [[-90, -185], [90, 185]], maxBoundsViscosity: 0.8,
       preferCanvas: true,
     });
@@ -55,10 +61,63 @@ const HfdlMap = (() => {
     map.on("zoomend", labelOceans);
     labelOceans();
     paths = L.layerGroup().addTo(map);
-    document.getElementById("map-fit").addEventListener("click", () => { firstFit = true; fit(); });
-    document.getElementById("map-world").addEventListener("click", () => { firstFit = true; map.fitBounds(world); });
+    airframesLayer = L.layerGroup();
+    document.getElementById("map-fit").addEventListener("click", () => fit());
+    document.getElementById("map-world").addEventListener("click", () => map.fitBounds(world));
     allPaths.addEventListener("change", redrawPaths);
+    heardOnly.addEventListener("change", () => update(latest));
+    airframesToggle.addEventListener("change", () => void toggleAirframes());
+    if (airframesToggle.checked) void toggleAirframes();
     return true;
+  }
+
+  function addAirframesSites(sites) {
+    const countries = new Intl.DisplayNames(["en"], {type: "region"});
+    for (const site of sites) {
+      const total = site.receivers.length;
+      const location = `${site.place}, ${countries.of(site.country)}`;
+      const title = total === 1 ? `${site.receivers[0].id} · ${location}` : `${total} Airframes receivers · ${location}`;
+      const icon = L.divIcon({
+        className: `map-pin airframes${total > 1 ? " multiple" : ""}${site.receivers.every(row => row.inactive) ? " inactive" : ""}`,
+        html: `<span>${total > 1 ? total : ""}</span>`, iconSize: [20, 20],
+      });
+      const rows = site.receivers.map(row =>
+        `<li><a href="https://app.airframes.io/stations/${encodeURIComponent(row.id)}" target="_blank" rel="noopener noreferrer">${esc(row.id)}</a>${row.inactive ? " · Listed inactive" : ""}</li>`);
+      L.marker([site.lat, site.lon], {icon, title, zIndexOffset: 80}).bindPopup(
+        `<strong>${esc(location)}</strong><br><span>Airframes HFDL · Near ${esc(site.airport)}</span><ul class="airframes-popup-list">${rows.join("")}</ul>`,
+        {maxHeight: 220},
+      ).addTo(airframesLayer);
+    }
+  }
+
+  async function toggleAirframes() {
+    airframesNote.hidden = !airframesToggle.checked;
+    if (!airframesToggle.checked) {
+      airframesLayer.remove();
+      airframesLegend.hidden = true;
+      return;
+    }
+
+    airframesStatus.textContent = "Loading Airframes receivers…";
+    airframesCatalogue ??= fetch("/airframes-receivers.json").then(response => {
+      if (!response.ok) throw new Error("Catalogue unavailable");
+      return response.json();
+    }).catch(error => {
+      airframesCatalogue = null;
+      throw error;
+    });
+    try {
+      const catalogue = await airframesCatalogue;
+      if (!airframesToggle.checked) return;
+      if (!airframesLayer.getLayers().length) addAirframesSites(catalogue.sites);
+      const count = catalogue.sites.reduce((total, site) => total + site.receivers.length, 0);
+      airframesLayer.addTo(map);
+      airframesLegend.hidden = false;
+      const scope = catalogue.scope === "selected" ? " · Selected listings" : "";
+      airframesStatus.textContent = `${count} HFDL receivers${scope} · Snapshot ${catalogue.as_of}`;
+    } catch {
+      airframesStatus.textContent = "Airframes receiver snapshot unavailable.";
+    }
   }
 
   function fit(animate = true) {
@@ -104,7 +163,7 @@ const HfdlMap = (() => {
 
   function redrawPaths() {
     const visible = [...markers].filter(([id, item]) =>
-      item.kind === "ground" || (item.kind === "aircraft" && (allPaths.checked || id === selected)));
+      (item.kind === "ground" && item.heard) || (item.kind === "aircraft" && (allPaths.checked || id === selected)));
     const key = JSON.stringify([origin, selected, visible.map(([id, item]) => [id, item.position])]);
     if (key === pathKey) return;
     pathKey = key;
@@ -122,10 +181,14 @@ const HfdlMap = (() => {
   }
 
   function update(data) {
+    latest = data;
     if (!map && !init()) return;
     const known = point => Number.isFinite(point.lat) && Number.isFinite(point.lon);
     const aircraft = data.aircraft.filter(known);
-    const stations = data.ground_stations.filter(row => row.uplinks > 0 && known(row));
+    const activity = new Map(data.ground_stations.map(row => [row.station_id, row]));
+    const catalogue = data.stations.filter(known);
+    const heardCount = catalogue.filter(row => activity.get(row.id)?.uplinks > 0).length;
+    const stations = heardOnly.checked ? catalogue.filter(row => activity.get(row.id)?.uplinks > 0) : catalogue;
     origin = known(data.receiver) ? [data.receiver.lat, data.receiver.lon] : null;
     const range = row => row.range_km == null ? "" : ` · ${fmt.format(row.range_km)} km`;
     const entries = [...aircraft.map(row => ({
@@ -133,10 +196,15 @@ const HfdlMap = (() => {
       kind: "aircraft", row, title: identity(row),
       detail: `Position reported ${utc(row.position_ts, true)} UTC${range(row)}`,
       opacity: Date.now() / 1000 - row.position_ts < 3600 ? 1 : 0.61,
-    })), ...stations.map(row => ({
-      key: `g/${row.station_id}`, kind: "ground", row, title: row.station_name,
-      detail: `${fmt.format(row.uplinks)} uplinks${range(row)}`,
-    }))];
+    })), ...stations.map(row => {
+      const local = activity.get(row.id);
+      const heard = local?.uplinks > 0;
+      return {
+        key: `g/${row.id}`, kind: "ground", row, heard, title: row.name,
+        detail: heard ? `GS ${row.id} · ${fmt.format(local.uplinks)} uplinks heard here${range(local)}` :
+          `GS ${row.id} · No uplinks heard here in this window`,
+      };
+    })];
     if (origin) entries.push({key: "receiver", kind: "receiver", row: data.receiver,
       title: data.receiver.name, detail: "Receiving station"});
 
@@ -147,16 +215,21 @@ const HfdlMap = (() => {
       if (live.has(key)) continue;
       live.add(key);
       const position = [row.lat, row.lon];
-      points.push(position);
+      if (kind !== "ground" || item.heard) points.push(position);
       if (!markers.has(key)) {
         const icon = L.divIcon({className: `map-pin ${kind}`, html: "<span></span>", iconSize: [20, 20]});
-        const marker = L.marker(position, {icon, title: item.title, zIndexOffset: kind === "aircraft" ? 0 : 300})
+        const marker = L.marker(position, {icon, title: item.title, zIndexOffset: kind === "receiver" ? 600 : 0})
           .addTo(map).bindPopup("");
         marker.on("popupopen", () => { selected = key; redrawPaths(); });
         marker.on("popupclose", () => { if (selected === key) { selected = null; redrawPaths(); } });
         markers.set(key, {marker, kind});
       }
       const entry = markers.get(key);
+      if (kind === "ground" && entry.heard !== item.heard) {
+        entry.heard = item.heard;
+        entry.marker.getElement().classList.toggle("unheard", !item.heard);
+        entry.marker.setZIndexOffset(item.heard ? 300 : 150);
+      }
       const popup = `<strong>${esc(item.title)}</strong><br><span>${esc(item.detail)}</span>`;
       if (!entry.position || entry.position.some((value, index) => value !== position[index])) {
         entry.position = position;
@@ -174,13 +247,9 @@ const HfdlMap = (() => {
         markers.delete(key);
       }
     }
-    if (!firstFit && points.length > 1) {
-      firstFit = true;
-      fit(false);
-    }
     redrawPaths();
     document.getElementById("map-aircraft-count").textContent = `${aircraft.length} aircraft with positions`;
-    document.getElementById("map-station-count").textContent = `${stations.length} ground stations heard`;
+    document.getElementById("map-station-count").textContent = `${stations.length} ground stations shown · ${heardCount} heard here`;
   }
   return {update};
 })();
