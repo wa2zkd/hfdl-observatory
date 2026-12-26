@@ -2,6 +2,8 @@ import importlib.util
 import json
 import sqlite3
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -96,6 +98,39 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(MODULE.parse_public_station_feed(stations, 101), [
             {"station_id": 4, "name": "Riverhead", "ts": 100, "frequencies": [8912]},
         ])
+
+    def test_listening_frames_use_the_frequency_and_an_ingest_cursor(self):
+        now = time.time()
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "frames.sqlite3")
+            state = MODULE.RuntimeState(config={"database": path}, stations=[])
+            MODULE.init_db(path)
+
+            def insert(conn, freq, ts, sample=False):
+                raw = {"hfdl": {"t": {"sec": ts}, "freq": freq * 1000,
+                                "lpdu": {"hfnpdu": {"acars": {"msg_text": "TEST FRAME"}}}}}
+                MODULE.insert_event(conn, MODULE.normalize_event(raw, is_sample=sample))
+
+            with MODULE.db_session(path) as conn:
+                insert(conn, 8912, now)
+                insert(conn, 6661, now + 1)
+                insert(conn, 8912, now + 2, sample=True)
+                insert(conn, 8912, now - 3600)
+            initial = MODULE.query_listen_frames(state, 8912, None)
+            self.assertEqual([row["id"] for row in initial["frames"]], [1])
+            self.assertIn("TEST FRAME", initial["frames"][0]["raw_json"])
+            self.assertEqual(initial["cursor"], 4)
+
+            with MODULE.db_session(path) as conn:
+                insert(conn, 6661, now + 3)
+                for sequence in range(45):
+                    insert(conn, 8912, now - 45 + sequence)
+            batch = MODULE.query_listen_frames(state, 8912, initial["cursor"])
+            self.assertTrue(batch["more"])
+            self.assertEqual([row["id"] for row in batch["frames"]], list(range(45, 5, -1)))
+            tail = MODULE.query_listen_frames(state, 8912, batch["cursor"])
+            self.assertFalse(tail["more"])
+            self.assertEqual([row["id"] for row in tail["frames"]], [50, 49, 48, 47, 46])
 
 
 if __name__ == "__main__":

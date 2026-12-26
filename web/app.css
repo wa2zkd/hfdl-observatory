@@ -80,6 +80,24 @@ main { width: min(1800px, 100%); margin: 0 auto; padding: 1rem clamp(1rem, 3vw, 
 .listen-volume { display:flex; align-items:center; gap:.4rem; }
 .listen-volume input { width:clamp(58px, 11vw, 104px); accent-color:var(--cyan); }
 #listen-status { color:var(--muted); font-size:.82rem; }
+.listen-frames { background:#0a1923; border-bottom:1px solid var(--line); }
+.listen-frames-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.35rem .9rem; padding:.65rem 1.15rem; }
+.listen-frames-heading h3 { margin:0; font-size:.95rem; }
+#listen-frames-frequency { margin-inline-start:.45rem; color:var(--cyan); font:.82rem ui-monospace,monospace; }
+#listen-frames-status { color:var(--muted); font-size:.8rem; }
+.listen-transcript-home { padding:0 1.15rem; }
+.listen-transcript { display:block; width:100%; min-width:0; min-height:0; height:230px; resize:vertical; padding:.55rem .65rem; background:#07131c; border:1px solid #28505a; border-radius:6px; color:var(--ink); font:.8rem/1.45 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+.listen-transcript-actions { display:flex; flex-wrap:wrap; gap:.4rem; padding:.5rem 1.15rem .75rem; }
+.listen-transcript-actions .button { min-height:30px; padding:.25rem .55rem; cursor:pointer; }
+.listen-transcript-actions .button:disabled { opacity:.45; cursor:default; }
+.listen-transcript-actions .button[aria-pressed=true] { border-color:var(--cyan); color:var(--cyan); }
+.listen-transcript-window { position:fixed; inset:clamp(.6rem,5vh,2rem) auto auto 50%; transform:translateX(-50%); z-index:39; width:min(52rem,calc(100% - 1rem)); height:min(34rem,85dvh); margin:0; padding:.75rem; resize:both; overflow:hidden; background:#0e202b; border:1px solid #28505a; border-radius:10px; color:var(--ink); box-shadow:0 12px 40px #0009; }
+.listen-transcript-window[open] { display:flex; flex-direction:column; gap:.6rem; }
+.listen-transcript-window header { display:flex; align-items:center; justify-content:space-between; gap:.55rem; }
+.listen-transcript-window h2 { margin:0; font-size:1rem; }
+.listen-transcript-window .button { cursor:pointer; }
+.listen-transcript-expanded { flex:1; min-height:0; }
+.listen-transcript-expanded .listen-transcript { height:100%; resize:none; }
 .spectrum { min-height:250px; display:grid; grid-template-columns:repeat(12,minmax(44px,1fr)); align-items:end; gap:.5rem; padding:1.4rem 1.15rem 1rem; overflow-x:auto; }
 .band { min-width:44px; display:flex; flex-direction:row; align-items:flex-end; gap:2px; align-self:stretch; justify-content:center; position:relative; padding-bottom:24px; }
 .band-label { position:absolute;left:0;right:0;bottom:2px;font:600 .7rem/1 ui-monospace,monospace;color:var(--muted);text-align:center; }

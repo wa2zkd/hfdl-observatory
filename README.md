@@ -171,6 +171,8 @@ systemctl --user restart hfdl-dashboard.service
 
 Reload the dashboard. Select a channel and press **Listen**, or click a frequency bar to select it first. The audio contains digital bursts and channel noise. Use **Stop** to release the stream and the volume slider to adjust playback on your computer.
 
+While listening, **HFDL Decoder** shows a scrolling text transcript of recent and incoming frames from the local decoder on that frequency. Each frame opens with a UTC timestamp and radio measurements. ACARS text appears when the decoder provides it. Use **Enlarge** to open a larger transcript window, **Save Text** to download the displayed text, and **Clear** to empty the window while leaving the stream running. **Decoder JSON** switches to the full decoded frame data.
+
 If the selector shows no channels, check `listen.enabled`, the `pcmrecord` path, and the explicit channel list. If a channel fails to connect, check its SSRC, multicast group, and radio sample format. You can verify the corresponding multicast stream on the receiver by checking for incoming PCM (substitute your SSRC and multicast group):
 
 ```sh

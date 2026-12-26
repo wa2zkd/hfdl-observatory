@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
 
 
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.31"
 ROOT = Path(__file__).resolve().parent
 WEB_ROOT = ROOT / "web"
 PUBLIC_STATION_URL = "https://hfdl.observer/active.json"
@@ -792,6 +792,28 @@ def listen_streams(state: RuntimeState) -> Dict[float, int]:
     return streams
 
 
+def query_listen_frames(state: RuntimeState, freq: float, after: Optional[int]) -> Dict[str, Any]:
+    fields = ("id, ts, direction, msg_type, station_id, station_name, aircraft_id, icao, "
+              "registration, flight_id, snr, freq_skew, raw_json")
+    with db_session(state.config["database"]) as conn:
+        # Read the cursor and rows from the same SQLite snapshot.
+        conn.execute("BEGIN")
+        newest = conn.execute("SELECT COALESCE(MAX(id), 0) FROM frames").fetchone()[0]
+        if after is None:
+            rows = rows_to_dicts(conn.execute(
+                f"SELECT {fields} FROM frames WHERE freq_khz=? AND is_sample=0 AND ts>=? "
+                "ORDER BY ts DESC, id DESC LIMIT 20", (freq, time.time() - 1800),
+            ))
+            return {"frames": rows, "cursor": newest, "more": False}
+        rows = rows_to_dicts(conn.execute(
+            f"SELECT {fields} FROM frames WHERE freq_khz=? AND is_sample=0 AND id>? "
+            "ORDER BY id LIMIT 41", (freq, after),
+        ))
+        more = len(rows) > 40
+        rows = rows[:40]
+        return {"frames": rows[::-1], "cursor": rows[-1]["id"] if more else max(after, newest), "more": more}
+
+
 class DashboardHandler(BaseHTTPRequestHandler):
     server_version = "HFDLDashboard/1.0"
 
@@ -840,6 +862,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/listen":
             self.stream_audio(parsed.query)
             return
+        if parsed.path == "/api/listen/frames":
+            self.listen_frames(parsed.query)
+            return
         if parsed.path == "/api/station-feed":
             if (self.state.sample_mode or not self.state.config["station_activity"]["allow_public_feed"]
                     or self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}):
@@ -848,6 +873,30 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_json(self.server.public_stations.read())
             return
         self.serve_static(parsed.path)
+
+    def listen_frames(self, query: str) -> None:
+        if self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}:
+            self.send_json({"error": "Open the dashboard to view decoded frames."}, 403)
+            return
+        params = parse_qs(query, keep_blank_values=True)
+        try:
+            freq = float(params.get("freq", [""])[0])
+            after = int(params["after"][0]) if "after" in params else None
+            if not math.isfinite(freq) or (after is not None and not 0 <= after < 2**63):
+                raise ValueError
+        except ValueError:
+            self.send_json({"error": "Invalid listening frequency or frame cursor."}, 400)
+            return
+        if freq not in listen_streams(self.state):
+            self.send_json({"error": "This channel is unavailable for listening."}, 404)
+            return
+        try:
+            frames = query_listen_frames(self.state, freq, after)
+        except sqlite3.Error as exc:
+            self.log_error("Could not read decoded frames: %s", exc)
+            self.send_json({"error": "Could not read the decoder history. Retrying…"}, 503)
+            return
+        self.send_json(frames)
 
     def stream_audio(self, query: str) -> None:
         if self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}:
