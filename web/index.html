@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#07121a">
   <title>HFDL Observatory</title>
   <link rel="stylesheet" href="/vendor/leaflet.css">
-  <link rel="stylesheet" href="/app.css?v=1.31">
+  <link rel="stylesheet" href="/app.css?v=1.32">
 </head>
 <body>
   <div class="scanline" aria-hidden="true"></div>
@@ -198,9 +198,21 @@
     <header><h2 id="listen-transcript-title">HFDL Decoder</h2><form method="dialog"><button class="button" type="submit" autofocus>Close</button></form></header>
     <div id="listen-transcript-expanded" class="listen-transcript-expanded"></div>
   </dialog>
+  <dialog id="map-frame-window" class="map-frame-window" aria-labelledby="map-frame-title">
+    <header id="map-frame-handle">
+      <h2 id="map-frame-title"></h2>
+      <form method="dialog"><button class="button" type="submit" autofocus>Close</button></form>
+    </header>
+    <div class="map-frame-body">
+      <p id="map-frame-detail"></p>
+      <h3 id="map-frame-label"></h3>
+      <p id="map-frame-status" role="status" hidden></p>
+      <div id="map-frame-list" class="map-frame-list"></div>
+    </div>
+  </dialog>
   <div id="tooltip" class="tooltip" role="status"></div>
   <script src="/vendor/leaflet.js" defer></script>
-  <script src="/reception-map.js?v=1.3.0" defer></script>
+  <script src="/reception-map.js?v=1.32" defer></script>
   <script src="/listen.js?v=1.2.0" defer></script>
   <script src="/listen-frames.js?v=1.31" defer></script>
   <script src="/station-frequencies.js?v=1.2.0" defer></script>

@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
 
 
-APP_VERSION = "1.31"
+APP_VERSION = "1.32"
 ROOT = Path(__file__).resolve().parent
 WEB_ROOT = ROOT / "web"
 PUBLIC_STATION_URL = "https://hfdl.observer/active.json"
@@ -704,7 +704,7 @@ def query_summary(state: RuntimeState, hours: int) -> Dict[str, Any]:
             ), positioned AS (
                 SELECT *, ROW_NUMBER() OVER (PARTITION BY identity ORDER BY ts DESC, id DESC) rn
                 FROM identified WHERE lat IS NOT NULL AND lon IS NOT NULL
-            ) SELECT r.ts,r.freq_khz,r.snr,r.freq_skew,r.station_id,r.station_name,r.aircraft_id,
+            ) SELECT r.id AS frame_id,r.ts,r.freq_khz,r.snr,r.freq_skew,r.station_id,r.station_name,r.aircraft_id,
                      r.icao,r.registration,COALESCE(r.flight_id,p.flight_id) flight_id,
                      p.lat,p.lon,p.ts position_ts,r.msg_type
               FROM recent r LEFT JOIN positioned p ON p.identity=r.identity AND p.rn=1
@@ -814,6 +814,37 @@ def query_listen_frames(state: RuntimeState, freq: float, after: Optional[int]) 
         return {"frames": rows[::-1], "cursor": rows[-1]["id"] if more else max(after, newest), "more": more}
 
 
+def query_map_frames(state: RuntimeState, kind: str, marker_id: int, hours: int) -> List[Dict[str, Any]]:
+    cutoff = time.time() - max(1, min(720, hours)) * 3600
+    with db_session(state.config["database"]) as conn:
+        if kind == "station":
+            match = "station_id=? AND direction='uplink'"
+            values = (marker_id,)
+        else:
+            anchor = conn.execute(
+                "SELECT icao, flight_id, aircraft_id, station_id, freq_khz FROM frames WHERE id=? AND is_sample=?",
+                (marker_id, state.sample_mode),
+            ).fetchone()
+            if anchor is None:
+                return []
+            if anchor["icao"] is not None:
+                match = "icao=?"
+                values = (anchor["icao"],)
+            elif anchor["flight_id"] is not None:
+                match = "icao IS NULL AND flight_id=?"
+                values = (anchor["flight_id"],)
+            elif anchor["aircraft_id"] is not None:
+                match = "icao IS NULL AND flight_id IS NULL AND aircraft_id=? AND station_id IS ? AND freq_khz=?"
+                values = (anchor["aircraft_id"], anchor["station_id"], anchor["freq_khz"])
+            else:
+                return []
+        return rows_to_dicts(conn.execute(
+            f"SELECT id,ts,freq_khz,direction,msg_type,snr,freq_skew,raw_json FROM frames "
+            f"WHERE is_sample=? AND ts>=? AND {match} ORDER BY ts DESC,id DESC LIMIT 2",
+            (state.sample_mode, cutoff, *values),
+        ))
+
+
 class DashboardHandler(BaseHTTPRequestHandler):
     server_version = "HFDLDashboard/1.0"
 
@@ -865,6 +896,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/listen/frames":
             self.listen_frames(parsed.query)
             return
+        if parsed.path == "/api/map/frames":
+            self.map_frames(parsed.query)
+            return
         if parsed.path == "/api/station-feed":
             if (self.state.sample_mode or not self.state.config["station_activity"]["allow_public_feed"]
                     or self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}):
@@ -873,6 +907,28 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_json(self.server.public_stations.read())
             return
         self.serve_static(parsed.path)
+
+    def map_frames(self, query: str) -> None:
+        if self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}:
+            self.send_json({"error": "Open the dashboard to view decoded frames."}, 403)
+            return
+        params = parse_qs(query, keep_blank_values=True)
+        try:
+            kind = params.get("kind", [""])[0]
+            marker_id = int(params.get("id", [""])[0])
+            hours = int(params.get("hours", [self.state.config["history_hours"]])[0])
+            if kind not in {"aircraft", "station"} or not 0 <= marker_id < 2**63:
+                raise ValueError
+        except ValueError:
+            self.send_json({"error": "Invalid map marker or history window."}, 400)
+            return
+        try:
+            frames = query_map_frames(self.state, kind, marker_id, hours)
+        except sqlite3.Error as exc:
+            self.log_error("Could not read map frames: %s", exc)
+            self.send_json({"error": "Could not read the decoder history."}, 503)
+            return
+        self.send_json({"frames": frames})
 
     def listen_frames(self, query: str) -> None:
         if self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}:

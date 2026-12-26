@@ -132,6 +132,45 @@ class ParserTests(unittest.TestCase):
             self.assertFalse(tail["more"])
             self.assertEqual([row["id"] for row in tail["frames"]], [50, 49, 48, 47, 46])
 
+    def test_map_frames_match_marker_identity_and_history(self):
+        now = time.time()
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "frames.sqlite3")
+            state = MODULE.RuntimeState(config={"database": path}, stations=[])
+            MODULE.init_db(path)
+            with MODULE.db_session(path) as conn:
+                def insert(ts, frequency=6661, **fields):
+                    return conn.execute(
+                        """INSERT INTO frames (event_hash,ts,freq_khz,raw_json,station_id,direction,
+                                               icao,flight_id,aircraft_id,is_sample)
+                           VALUES (lower(hex(randomblob(16))),?,?,'{}',?,?,?,?,?,?)""",
+                        (ts, frequency, fields.get("station", 4), fields.get("direction", "downlink"),
+                         fields.get("icao"), fields.get("flight"), fields.get("aircraft"), fields.get("sample", 0)),
+                    ).lastrowid
+
+                old = insert(now - 4000, icao="A12345")
+                newest = insert(now - 1, 8912, icao="A12345", flight="TEST01", station=3)
+                older = insert(now - 2, icao="A12345")
+                insert(now - 1, icao="B12345", flight="TEST01")
+                insert(now - 1, icao="A12345", sample=1)
+                uplink = insert(now - 3, direction="uplink")
+                first_uplink = insert(now - 4, direction="uplink")
+                insert(now - 5, direction="uplink")
+                insert(now - 1, direction="uplink", station=10)
+                anonymous = insert(now - 4, aircraft=7)
+                anonymous_latest = insert(now - 1, aircraft=7)
+                insert(now - 1, 8912, aircraft=7)
+                insert(now - 1, station=10, aircraft=7)
+                insert(now - 1, icao="A00007", aircraft=7)
+
+            def ids(kind, marker):
+                return [row["id"] for row in MODULE.query_map_frames(state, kind, marker, 1)]
+
+            self.assertEqual(ids("aircraft", old), [newest, older])
+            self.assertEqual(ids("aircraft", anonymous), [anonymous_latest, anonymous])
+            self.assertEqual(ids("station", 4), [uplink, first_uplink])
+            self.assertEqual(ids("station", 17), [])
+
 
 if __name__ == "__main__":
     unittest.main()

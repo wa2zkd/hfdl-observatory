@@ -8,11 +8,57 @@ const HfdlMap = (() => {
   const airframesNote = document.getElementById("map-airframes-note");
   const airframesStatus = document.getElementById("map-airframes-status");
   const airframesLegend = document.getElementById("map-airframes-legend");
+  const frameWindow = document.getElementById("map-frame-window");
+  const frameHandle = document.getElementById("map-frame-handle");
+  const frameTitle = document.getElementById("map-frame-title");
+  const frameDetail = document.getElementById("map-frame-detail");
+  const frameLabel = document.getElementById("map-frame-label");
+  const frameStatus = document.getElementById("map-frame-status");
+  const frameList = document.getElementById("map-frame-list");
   const world = [[-78, -180], [83, 180]];
   const markers = new Map();
   let map, paths, selected, origin, latest, points = [];
   let airframesLayer, airframesCatalogue;
   let pathKey = "";
+  let frameRequest, frameHours, drag;
+
+  function placeFrameWindow(left, top) {
+    const {width, height} = frameWindow.getBoundingClientRect();
+    frameWindow.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
+    frameWindow.style.top = `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`;
+    frameWindow.style.right = "auto";
+  }
+
+  function keepFrameWindowInView() {
+    if (frameWindow.open && frameWindow.style.left) {
+      const {left, top} = frameWindow.getBoundingClientRect();
+      placeFrameWindow(left, top);
+    }
+  }
+
+  frameHandle.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || event.target.closest("button") || drag) return;
+    const {left, top} = frameWindow.getBoundingClientRect();
+    drag = {id: event.pointerId, x: event.clientX - left, y: event.clientY - top};
+    frameHandle.setPointerCapture(drag.id);
+  });
+  frameHandle.addEventListener("pointermove", event => {
+    if (event.pointerId === drag?.id) placeFrameWindow(event.clientX - drag.x, event.clientY - drag.y);
+  });
+  frameHandle.addEventListener("lostpointercapture", () => { drag = null; });
+  window.addEventListener("resize", keepFrameWindowInView);
+  frameWindow.addEventListener("keydown", event => {
+    if (event.key === "Escape") frameWindow.close();
+  });
+  frameWindow.addEventListener("close", () => {
+    if (frameWindow.open) return;
+    frameRequest?.abort();
+    frameRequest = null;
+    selected = null;
+    drag = null;
+    frameList.replaceChildren();
+    redrawPaths();
+  });
 
   function init() {
     if (!window.L) {
@@ -162,21 +208,80 @@ const HfdlMap = (() => {
   }
 
   function redrawPaths() {
+    const selectedKey = selected?.key;
     const visible = [...markers].filter(([id, item]) =>
-      (item.kind === "ground" && item.heard) || (item.kind === "aircraft" && (allPaths.checked || id === selected)));
-    const key = JSON.stringify([origin, selected, visible.map(([id, item]) => [id, item.position])]);
+      (item.kind === "ground" && item.heard) || (item.kind === "aircraft" && (allPaths.checked || id === selectedKey)));
+    const key = JSON.stringify([origin, selectedKey, visible.map(([id, item]) => [id, item.position])]);
     if (key === pathKey) return;
     pathKey = key;
     paths.clearLayers();
     if (!origin) return;
     for (const [id, item] of visible) {
       const ground = item.kind === "ground";
-      const focused = id === selected;
+      const focused = id === selectedKey;
       L.polyline(greatCircle(origin, item.position), {
         interactive: false, color: ground ? "#ffbd65" : "#53e1e1",
         weight: focused ? 2 : 1.15, opacity: focused ? 0.9 : ground ? 0.57 : 0.24,
         dashArray: ground ? "5 5" : null,
       }).addTo(paths);
+    }
+  }
+
+  function updateFrameHeading() {
+    frameTitle.textContent = selected.title;
+    frameDetail.textContent = selected.detail;
+    frameLabel.textContent = latest.meta.source_state === "sample" ? "Latest sample frames" :
+      selected.kind === "ground" ? "Latest decoded uplinks" : "Latest decoded frames";
+  }
+
+  function showFrames(entry) {
+    map.closePopup();
+    selected = entry;
+    updateFrameHeading();
+    if (!frameWindow.open) frameWindow.show();
+    redrawPaths();
+    void loadFrames(entry, latest.meta.window_hours);
+  }
+
+  function showFrameStatus(message) {
+    frameStatus.textContent = message;
+    frameStatus.hidden = !message;
+  }
+
+  async function loadFrames(entry, hours) {
+    frameRequest?.abort();
+    const request = new AbortController();
+    frameRequest = request;
+    frameHours = hours;
+    frameList.replaceChildren();
+    showFrameStatus("Loading decoded frames…");
+    const query = new URLSearchParams({
+      kind: entry.kind === "ground" ? "station" : "aircraft",
+      id: entry.frameId,
+      hours,
+    });
+    const timeout = setTimeout(() => request.abort(), 6000);
+    try {
+      const response = await fetch(`/api/map/frames?${query}`, {mode: "same-origin", signal: request.signal});
+      if (!response.ok) throw new Error("Frame history unavailable");
+      const {frames} = await response.json();
+      if (frameRequest !== request || !frameWindow.open) return;
+      for (const [index, frame] of frames.entries()) {
+        const text = document.createElement("pre");
+        text.tabIndex = 0;
+        text.setAttribute("aria-label", `Decoded frame ${index + 1}`);
+        text.textContent = formatHfdlTranscript(frame, frame.freq_khz);
+        frameList.append(text);
+      }
+      showFrameStatus(frames.length ? "" : "No matching frames in this window.");
+    } catch {
+      if (frameRequest === request && frameWindow.open) showFrameStatus("Decoded frames unavailable.");
+    } finally {
+      clearTimeout(timeout);
+      if (frameRequest === request) {
+        frameRequest = null;
+        keepFrameWindowInView();
+      }
     }
   }
 
@@ -219,25 +324,31 @@ const HfdlMap = (() => {
       if (!markers.has(key)) {
         const icon = L.divIcon({className: `map-pin ${kind}`, html: "<span></span>", iconSize: [20, 20]});
         const marker = L.marker(position, {icon, title: item.title, zIndexOffset: kind === "receiver" ? 600 : 0})
-          .addTo(map).bindPopup("");
-        marker.on("popupopen", () => { selected = key; redrawPaths(); });
-        marker.on("popupclose", () => { if (selected === key) { selected = null; redrawPaths(); } });
-        markers.set(key, {marker, kind});
+          .addTo(map);
+        const entry = {marker, kind, key};
+        if (kind === "receiver") {
+          marker.bindPopup(`<strong>${esc(item.title)}</strong><br><span>${esc(item.detail)}</span>`);
+        } else {
+          marker.getElement().setAttribute("aria-haspopup", "dialog");
+          marker.on("click", () => showFrames(entry));
+          marker.on("keypress", event => {
+            if (event.originalEvent.key === "Enter") showFrames(entry);
+          });
+        }
+        markers.set(key, entry);
       }
       const entry = markers.get(key);
+      entry.frameId = kind === "ground" ? row.id : row.frame_id;
+      entry.title = item.title;
+      entry.detail = item.detail;
       if (kind === "ground" && entry.heard !== item.heard) {
         entry.heard = item.heard;
         entry.marker.getElement().classList.toggle("unheard", !item.heard);
         entry.marker.setZIndexOffset(item.heard ? 300 : 150);
       }
-      const popup = `<strong>${esc(item.title)}</strong><br><span>${esc(item.detail)}</span>`;
       if (!entry.position || entry.position.some((value, index) => value !== position[index])) {
         entry.position = position;
         entry.marker.setLatLng(position);
-      }
-      if (entry.popup !== popup) {
-        entry.popup = popup;
-        entry.marker.setPopupContent(popup);
       }
       entry.marker.setOpacity(item.opacity ?? 1);
     }
@@ -246,6 +357,11 @@ const HfdlMap = (() => {
         entry.marker.remove();
         markers.delete(key);
       }
+    }
+    if (selected && frameWindow.open) {
+      selected = markers.get(selected.key) ?? selected;
+      updateFrameHeading();
+      if (frameHours !== data.meta.window_hours) void loadFrames(selected, data.meta.window_hours);
     }
     redrawPaths();
     document.getElementById("map-aircraft-count").textContent = `${aircraft.length} aircraft with positions`;
