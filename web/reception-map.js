@@ -12,6 +12,7 @@ const HfdlMap = (() => {
   const frameHandle = document.getElementById("map-frame-handle");
   const frameTitle = document.getElementById("map-frame-title");
   const frameDetail = document.getElementById("map-frame-detail");
+  const frameReception = document.getElementById("map-frame-reception");
   const frameLabel = document.getElementById("map-frame-label");
   const frameStatus = document.getElementById("map-frame-status");
   const frameList = document.getElementById("map-frame-list");
@@ -21,6 +22,7 @@ const HfdlMap = (() => {
   let airframesLayer, airframesCatalogue;
   let pathKey = "";
   let frameRequest, frameHours, drag;
+  const frequencyFormat = new Intl.NumberFormat("en-US", {maximumFractionDigits: 3});
 
   function placeFrameWindow(left, top) {
     const {width, height} = frameWindow.getBoundingClientRect();
@@ -230,17 +232,24 @@ const HfdlMap = (() => {
   function updateFrameHeading() {
     frameTitle.textContent = selected.title;
     frameDetail.textContent = selected.detail;
+    frameReception.textContent = selected.reception;
     frameLabel.textContent = latest.meta.source_state === "sample" ? "Latest sample frames" :
       selected.kind === "ground" ? "Latest decoded uplinks" : "Latest decoded frames";
   }
 
   function showFrames(entry) {
     map.closePopup();
+    entry.marker.closeTooltip();
     selected = entry;
     updateFrameHeading();
     if (!frameWindow.open) frameWindow.show();
     redrawPaths();
     void loadFrames(entry, latest.meta.window_hours);
+  }
+
+  function receptionText(frequency, timestamp) {
+    if (!Number.isFinite(timestamp) || !Number.isFinite(frequency)) return "No local reception in this window";
+    return `Last heard · ${frequencyFormat.format(frequency)} kHz · ${utc(timestamp, true)} UTC`;
   }
 
   function showFrameStatus(message) {
@@ -300,6 +309,7 @@ const HfdlMap = (() => {
       key: `a/${row.icao || row.flight_id || `${row.station_id}/${row.aircraft_id}`}`,
       kind: "aircraft", row, title: identity(row),
       detail: `Position reported ${utc(row.position_ts, true)} UTC${range(row)}`,
+      reception: receptionText(row.freq_khz, row.ts),
       opacity: Date.now() / 1000 - row.position_ts < 3600 ? 1 : 0.61,
     })), ...stations.map(row => {
       const local = activity.get(row.id);
@@ -308,6 +318,7 @@ const HfdlMap = (() => {
         key: `g/${row.id}`, kind: "ground", row, heard, title: row.name,
         detail: heard ? `GS ${row.id} · ${fmt.format(local.uplinks)} uplinks heard here${range(local)}` :
           `GS ${row.id} · No uplinks heard here in this window`,
+        reception: receptionText(local?.last_uplink_freq_khz, local?.last_uplink_ts),
       };
     })];
     if (origin) entries.push({key: "receiver", kind: "receiver", row: data.receiver,
@@ -323,13 +334,19 @@ const HfdlMap = (() => {
       if (kind !== "ground" || item.heard) points.push(position);
       if (!markers.has(key)) {
         const icon = L.divIcon({className: `map-pin ${kind}`, html: "<span></span>", iconSize: [20, 20]});
-        const marker = L.marker(position, {icon, title: item.title, zIndexOffset: kind === "receiver" ? 600 : 0})
+        const marker = L.marker(position, {icon, zIndexOffset: kind === "receiver" ? 600 : 0})
           .addTo(map);
+        marker.getElement().setAttribute("aria-label", item.title);
         const entry = {marker, kind, key};
         if (kind === "receiver") {
           marker.bindPopup(`<strong>${esc(item.title)}</strong><br><span>${esc(item.detail)}</span>`);
         } else {
           marker.getElement().setAttribute("aria-haspopup", "dialog");
+          const tooltip = document.createElement("div");
+          entry.hoverTitle = document.createElement("strong");
+          entry.hoverReception = document.createElement("div");
+          tooltip.append(entry.hoverTitle, entry.hoverReception);
+          marker.bindTooltip(tooltip, {direction: "auto", offset: [0, -3], className: "map-reception-tooltip", opacity: 1});
           marker.on("click", () => showFrames(entry));
           marker.on("keypress", event => {
             if (event.originalEvent.key === "Enter") showFrames(entry);
@@ -339,8 +356,17 @@ const HfdlMap = (() => {
       }
       const entry = markers.get(key);
       entry.frameId = kind === "ground" ? row.id : row.frame_id;
+      if (entry.hoverTitle && entry.title !== item.title) {
+        entry.hoverTitle.textContent = item.title;
+        entry.marker.getElement().setAttribute("aria-label", item.title);
+      }
+      if (entry.hoverReception && entry.reception !== item.reception) {
+        entry.hoverReception.textContent = item.reception;
+        if (entry.marker.isTooltipOpen()) entry.marker.getTooltip().update();
+      }
       entry.title = item.title;
       entry.detail = item.detail;
+      entry.reception = item.reception;
       if (kind === "ground" && entry.heard !== item.heard) {
         entry.heard = item.heard;
         entry.marker.getElement().classList.toggle("unheard", !item.heard);

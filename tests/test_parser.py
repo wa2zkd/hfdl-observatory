@@ -136,7 +136,7 @@ class ParserTests(unittest.TestCase):
         now = time.time()
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "frames.sqlite3")
-            state = MODULE.RuntimeState(config={"database": path}, stations=[])
+            state = MODULE.RuntimeState(config={**MODULE.DEFAULT_CONFIG, "database": path}, stations=[])
             MODULE.init_db(path)
             with MODULE.db_session(path) as conn:
                 def insert(ts, frequency=6661, **fields):
@@ -151,10 +151,12 @@ class ParserTests(unittest.TestCase):
                 old = insert(now - 4000, icao="A12345")
                 newest = insert(now - 1, 8912, icao="A12345", flight="TEST01", station=3)
                 older = insert(now - 2, icao="A12345")
+                conn.execute("UPDATE frames SET lat=44, lon=-25 WHERE id=?", (older,))
                 insert(now - 1, icao="B12345", flight="TEST01")
                 insert(now - 1, icao="A12345", sample=1)
-                uplink = insert(now - 3, direction="uplink")
-                first_uplink = insert(now - 4, direction="uplink")
+                first_uplink = insert(now - 3, direction="uplink")
+                uplink = insert(now - 3, 8912, direction="uplink")
+                insert(now - 1, 10084, direction="uplink", sample=1)
                 insert(now - 5, direction="uplink")
                 insert(now - 1, direction="uplink", station=10)
                 anonymous = insert(now - 4, aircraft=7)
@@ -170,6 +172,12 @@ class ParserTests(unittest.TestCase):
             self.assertEqual(ids("aircraft", anonymous), [anonymous_latest, anonymous])
             self.assertEqual(ids("station", 4), [uplink, first_uplink])
             self.assertEqual(ids("station", 17), [])
+            summary = MODULE.query_summary(state, 1)
+            station = next(row for row in summary["ground_stations"] if row["station_id"] == 4)
+            self.assertEqual((station["last_uplink_freq_khz"], station["last_uplink_ts"]), (8912, now - 3))
+            aircraft = next(row for row in summary["aircraft"] if row["icao"] == "A12345")
+            self.assertEqual((aircraft["frame_id"], aircraft["freq_khz"], aircraft["ts"], aircraft["position_ts"]),
+                             (newest, 8912, now - 1, now - 2))
 
 
 if __name__ == "__main__":

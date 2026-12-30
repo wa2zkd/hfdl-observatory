@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
 
 
-APP_VERSION = "1.32"
+APP_VERSION = "1.33"
 ROOT = Path(__file__).resolve().parent
 WEB_ROOT = ROOT / "web"
 PUBLIC_STATION_URL = "https://hfdl.observer/active.json"
@@ -697,7 +697,7 @@ def query_summary(state: RuntimeState, hours: int) -> Dict[str, Any]:
         aircraft = rows_to_dicts(conn.execute(
             """WITH identified AS (
                 SELECT *, COALESCE(icao,flight_id,'AC-'||COALESCE(station_id,-1)||'-'||aircraft_id) identity
-                FROM frames WHERE ts>=? AND (icao IS NOT NULL OR flight_id IS NOT NULL OR aircraft_id IS NOT NULL)
+                FROM frames WHERE ts>=? AND is_sample=? AND (icao IS NOT NULL OR flight_id IS NOT NULL OR aircraft_id IS NOT NULL)
             ), recent AS (
                 SELECT *, ROW_NUMBER() OVER (PARTITION BY identity ORDER BY ts DESC, id DESC) rn
                 FROM identified
@@ -708,7 +708,7 @@ def query_summary(state: RuntimeState, hours: int) -> Dict[str, Any]:
                      r.icao,r.registration,COALESCE(r.flight_id,p.flight_id) flight_id,
                      p.lat,p.lon,p.ts position_ts,r.msg_type
               FROM recent r LEFT JOIN positioned p ON p.identity=r.identity AND p.rn=1
-              WHERE r.rn=1 ORDER BY r.ts DESC LIMIT 100""", (cutoff,)
+              WHERE r.rn=1 ORDER BY r.ts DESC LIMIT 100""", (cutoff, state.sample_mode)
         ))
         for ac in aircraft:
             if receiver_lat is not None and ac.get("lat") is not None:
@@ -718,12 +718,22 @@ def query_summary(state: RuntimeState, hours: int) -> Dict[str, Any]:
             "SELECT station_id, MAX(station_name) station_name, COUNT(*) frames, ROUND(AVG(snr),1) avg_snr, "
             "ROUND(MAX(snr),1) peak_snr, COUNT(DISTINCT freq_khz) frequencies, MAX(ts) last_ts, "
             "SUM(CASE WHEN direction='uplink' THEN 1 ELSE 0 END) uplinks "
-            "FROM frames WHERE ts>=? AND station_id IS NOT NULL GROUP BY station_id ORDER BY frames DESC", (cutoff,)
+            "FROM frames WHERE ts>=? AND is_sample=? AND station_id IS NOT NULL GROUP BY station_id ORDER BY frames DESC",
+            (cutoff, state.sample_mode)
         ))
         for row in gs_rows:
             station = stations_by_id.get(int(row["station_id"]), {})
             row.update({k: station.get(k) for k in ("lat", "lon")})
             row["station_name"] = row.get("station_name") or station.get("name") or f"Ground station {row['station_id']}"
+            if row["uplinks"]:
+                last_uplink = conn.execute(
+                    "SELECT ts AS last_uplink_ts, freq_khz AS last_uplink_freq_khz FROM frames "
+                    "WHERE station_id=? AND direction='uplink' AND ts>=? AND is_sample=? "
+                    "ORDER BY ts DESC, id DESC LIMIT 1",
+                    (row["station_id"], cutoff, state.sample_mode),
+                ).fetchone()
+                if last_uplink is not None:
+                    row.update(last_uplink)
             if receiver_lat is not None and row.get("lat") is not None:
                 row["range_km"] = round(great_circle_km(receiver_lat, receiver_lon, row["lat"], row["lon"]))
 
